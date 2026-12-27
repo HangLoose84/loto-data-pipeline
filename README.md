@@ -35,7 +35,7 @@ Backtest con split temporal estricto, verificación
 programática contra *data leakage* y métricas
 calibradas.
 
-**Resultado:** ROC AUC = 0.5067, y un log loss
+**Resultado:** ROC AUC = 0.5025, y un log loss
 *peor* que predecir la constante 6/41.
 
 `modelo_clasificacion.py`
@@ -51,7 +51,7 @@ El pozo se reparte entre los ganadores. Jugar
 combinaciones impopulares no cambia la chance de
 ganar, pero sí cuánto se cobra si se gana.
 
-**Resultado:** 388.056 combinaciones admisibles
+**Resultado:** 388.049 combinaciones admisibles
 de 4.496.388, por enumeración exhaustiva.
 
 `generador_apuestas.py`
@@ -84,7 +84,7 @@ de 4.496.388, por enumeración exhaustiva.
 flowchart LR
     W["polla.cl"] -->|"Selenium + BS4"| S["scraper_polla.py<br/>run_scraper"]
     S -->|"resultados.xlsx"| C["consolidar_datos.py<br/>update_database"]
-    C -->|"validación + fechas"| D[("data/loto_historico.csv<br/>1662 sorteos")]
+    C -->|"validación + fechas"| D[("data/loto_historico.csv<br/>1719 sorteos")]
     D --> M["modelo_clasificacion.py<br/>backtest temporal"]
     D --> G["generador_apuestas.py<br/>generate_bets"]
     M -.->|"no hay señal explotable"| G
@@ -109,7 +109,8 @@ GUI con su traza real, en vez de perderse en el código de salida de un `os.syst
 | `consolidar_datos.py` | Validación, merge incremental y fechas | `update_database()` |
 | `modelo_clasificacion.py` | Backtest temporal y prueba de ausencia de señal | `main()` |
 | `generador_apuestas.py` | Optimización combinatoria | `generate_bets(columnas=6)` |
-| `data/loto_historico.csv` | Fuente única de verdad · 1662 sorteos (3803–5464) | — |
+| `test_loto.py` | Pruebas sin red de parseo, datos, features y reglas | `python test_loto.py` |
+| `data/loto_historico.csv` | Fuente única de verdad · 1719 sorteos (3803–5521) | — |
 
 ---
 
@@ -127,7 +128,7 @@ física** — las reglas visuales dependen de esa grilla — y dos paneles:
 
 | Panel | Qué hace |
 |---|---|
-| 📥 **Actualización de datos** | Ejecuta scraper y consolidador en secuencia, con avance en vivo, y muestra las estadísticas del maestro resultante |
+| 📥 **Actualización de datos** | Ejecuta scraper y consolidador en secuencia, con avance en vivo, descarga solo hasta alcanzar los sorteos ya guardados y muestra las estadísticas del maestro resultante |
 | 🎯 **Generador inteligente** | Aplica los filtros con la cartilla configurada y entrega las combinaciones en tabla, descargables como CSV |
 
 <details>
@@ -143,6 +144,7 @@ Cada módulo funciona también por línea de comandos:
 python modelo_clasificacion.py --test 400 --refit 25
 python generador_apuestas.py -n 5 --columnas 6 --altos 3
 python consolidar_datos.py resultados.xlsx
+python test_loto.py
 ```
 
 ---
@@ -157,19 +159,19 @@ El dataset maestro se consolidó a partir de tres fuentes solapadas. La fusión 
 186 sorteos historicos llegaron sin fecha. El sorteo se realiza **martes, jueves y domingo**, y sobre los
 1256 registros con fecha la correspondencia `sorteo N ↔ N-ésimo día de sorteo` resultó ser una
 **biyección exacta**: los 1256 días del rango están todos ocupados, sin huecos ni duplicados,
-sin una sola excepción en 8 años. Los 6 sorteos que parecían anómalos son los especiales de
+sin una sola excepción en 8 años. Los 10 sorteos que parecían anómalos son los especiales de
 Nochebuena y Año Nuevo, que solo cambian de hora.
 
 > **Validación fuera de muestra.** Anclando el calendario en el sorteo 5214 (2025-01-07),
-> predice correctamente las fechas de 8 sorteos scrapeados en vivo **250 sorteos más allá del
-> ancla** (5457–5464, julio–agosto 2026): **8 de 8 exactas**.
+> predice correctamente las fechas de los 277 sorteos posteriores con fecha registrada
+> (5245–5521, marzo 2025 – diciembre 2026): **277 de 277 exactas**.
 
 La columna `fecha_origen` conserva la trazabilidad, porque no todas las fechas merecen la
 misma confianza:
 
 | `fecha_origen` | Sorteos | Confianza |
 |---|---|---|
-| `registrada` | 1476 | Fecha original de la fuente |
+| `registrada` | 1533 | Fecha original de la fuente |
 | `reconstruida` | 186 | Derivada del calendario |
 
 De las reconstruidas, 30 están confirmadas por el ancla externa. Las otras 156 (año 2016)
@@ -224,15 +226,15 @@ una fuga temporal.
 | Estrategia | Aciertos /6 | z | p | Veredicto |
 |---|---:|---:|---:|---|
 | Modelo (HistGradientBoosting) | 0.9050 | +0.67 | 0.506 | Indistinguible del azar |
-| Azar puro | 0.7925 | −2.11 | 0.035 | Ver nota |
-| Los más frecuentes ("calientes") | 0.8900 | +0.30 | 0.768 | Indistinguible del azar |
-| Los más atrasados ("fríos") | 0.8650 | −0.32 | 0.747 | Indistinguible del azar |
+| Azar puro | 0.8475 | −0.75 | 0.451 | Indistinguible del azar |
+| Los más frecuentes ("calientes") | 0.9075 | +0.73 | 0.467 | Indistinguible del azar |
+| Los más atrasados ("fríos") | 0.8475 | −0.75 | 0.451 | Indistinguible del azar |
 | **Esperanza teórica del azar** | **0.8780** | | | |
 
-> **Nota sobre el azar puro (p = 0.035).** El baseline aleatorio quedó significativamente
-> *por debajo* de su propia esperanza. No es un hallazgo: con cuatro comparaciones, un
-> p < 0.05 aislado es esperable por puro muestreo, y una tirada aleatoria no puede ser
-> "peor que el azar" de forma sistemática. Es un recordatorio de por qué un p-valor suelto
+> **Nota sobre los p-valores.** Con 57 sorteos menos (hasta el 5464), este mismo backtest
+> dejaba al baseline aleatorio *por debajo* de su propia esperanza con p = 0.035. No era un
+> hallazgo: con cuatro comparaciones, un p < 0.05 aislado no es raro por puro muestreo, y
+> al agregar datos desapareció (p = 0.451). Es un recordatorio de por qué un p-valor suelto
 > sobre una sola métrica es evidencia débil — y de por qué la conclusión de este proyecto
 > se apoya en la calibración, no en la tabla de aciertos.
 
@@ -240,13 +242,14 @@ Lo más concluyente no es esa tabla, sino la **calibración de las probabilidade
 
 | Métrica | Valor | Lectura |
 |---|---|---|
-| ROC AUC | **0.5067** | Sin información (0.5 = moneda al aire) |
+| ROC AUC | **0.5025** | Sin información (0.5 = moneda al aire) |
 | Log loss del modelo | **0.4164** | — |
 | Log loss de la constante 6/41 | **0.4163** | El modelo es medible y literalmente **peor que no modelar** |
-| Rango de `P(k)` | 0.0590 – 0.2530 | Se dispersan alrededor del 0.1463 teórico: **ruido puro** |
+| Rango de `P(k)` | 0.0905 – 0.2199 | Se dispersan alrededor del 0.1463 teórico: **ruido puro** |
 
 Esa dispersión es exactamente el aspecto que tiene un modelo sobreajustando a un proceso
-aleatorio. Un chi-cuadrado sobre los 1662 sorteos da **p = 0.72**: los 41 números son
+aleatorio. Un chi-cuadrado sobre los 1719 sorteos, corregido porque los 6 números de un sorteo
+salen sin repetición, da **p = 0.50**: los 41 números son
 estadísticamente indistinguibles de uniformes. El sorteo es limpio, y el modelo lo confirma
 desde el lado predictivo.
 
@@ -266,7 +269,7 @@ se optimiza contra el comportamiento de los otros apostadores, no contra el sort
 | Sin 3+ enteros consecutivos | `1-2-3-4-5-6` y variantes |
 | Sin progresión aritmética de 4+ términos | Patrones regulares de cualquier paso |
 | Sin 3+ términos en paso redondo (5, 10) | `10-20-30-40` |
-| Ni todos pares ni todos impares | Combinaciones "estéticas" |
+| Entre 2 y 4 números pares | Combinaciones "estéticas" (todos pares, todos impares) |
 | Repartido en 3+ decenas | Bloques concentrados |
 | Máx. N por fila y por columna | Líneas y columnas rellenadas a mano |
 | Ocupa 3+ filas y 3+ columnas | Cruces, diagonales, bordes, esquinas |
@@ -275,7 +278,7 @@ se optimiza contra el comportamiento de los otros apostadores, no contra el sort
 ### Enumeración exhaustiva, no muestreo
 
 El espacio **C(41,6) = 4.496.388** se recorre completo, así que los porcentajes de descarte
-son **exactos**. Con la cartilla por defecto sobreviven **388.056 combinaciones (8.63%)**.
+son **exactos**. Con la cartilla por defecto sobreviven **388.049 combinaciones (8.63%)**.
 La selección final es un **muestreo uniforme** sobre ese conjunto: privilegiar algo dentro del
 filtro sería reintroducir la superstición por la puerta de atrás.
 
@@ -285,10 +288,10 @@ Las reglas visuales dependen de la grilla del cartón físico, configurable desd
 
 | Columnas | Grilla | Admisibles | % del total |
 |---:|---|---:|---:|
-| 5 | 9 × 5 | 379.296 | 8.44% |
-| **6** (defecto) | **7 × 6** | **388.056** | **8.63%** |
-| 7 | 6 × 7 | 383.361 | 8.53% |
-| 10 | 5 × 10 | 356.621 | 7.93% |
+| 5 | 9 × 5 | 379.289 | 8.44% |
+| **6** (defecto) | **7 × 6** | **388.049** | **8.63%** |
+| 7 | 6 × 7 | 383.354 | 8.53% |
+| 10 | 5 × 10 | 356.616 | 7.93% |
 
 ---
 
@@ -317,11 +320,14 @@ los archivos originales. Cero discrepancias en 1256 sorteos solapados.
 <details>
 <summary><b>Pruebas donde importan</b></summary>
 
-- `parsear_fila()` se testea contra los strings exactos del DOM real, incluyendo encabezados,
+En `test_loto.py`, sin red ni dependencias extra:
+
+- `parsear_fila()` se testea contra strings con el formato del DOM real, incluyendo encabezados,
   sorteos sin publicar y números fuera de rango.
 - Las reglas del generador se testean contra patrones concretos: `1,2,3,4,5,6`,
   `5,10,15,20,25,30`, todos pares, y una columna completa de la cartilla.
 - Las features del modelo se testean por perturbación causal.
+- El dataset maestro se testea completo: sin huecos, duplicados ni fechas fuera de calendario.
 
 </details>
 

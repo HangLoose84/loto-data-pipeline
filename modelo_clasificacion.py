@@ -131,6 +131,20 @@ def evaluar(nombre, aciertos):
     return a.mean(), z, p
 
 
+def chi_cuadrado(M):
+    """Uniformidad de los 41 numeros. Devuelve (estadistico, p).
+
+    Dentro de un sorteo los 6 numeros salen sin repeticion, lo que reduce la
+    varianza de los conteos respecto de la multinomial que supone el
+    chi-cuadrado clasico. El factor (41-1)/(41-6) lo corrige.
+    """
+    conteo = M.sum(axis=0)
+    esperado = conteo.mean()
+    chi2 = (((conteo - esperado) ** 2).sum() / esperado
+            * (UNIVERSO - 1) / (UNIVERSO - POR_SORTEO))
+    return chi2, stats.chi2.sf(chi2, UNIVERSO - 1)
+
+
 def main(n_test, cada):
     df = (pd.read_csv(MAESTRO, parse_dates=["fecha"])
             .sort_values("sorteo").reset_index(drop=True))
@@ -143,6 +157,9 @@ def main(n_test, cada):
     print(f"Entrenamiento inicial: sorteos hasta el indice {inicio} | "
           f"Test: {n_test} sorteos | reajuste cada {cada}\n")
     print(f"Features ({len(nombres)}): {', '.join(nombres)}\n")
+
+    chi2, p = chi_cuadrado(M)
+    print(f"Uniformidad (chi-cuadrado corregido): {chi2:.2f}   p = {p:.3f}\n")
 
     modelo = None
     hits_modelo, hits_azar, hits_frecuentes, hits_frios = [], [], [], []

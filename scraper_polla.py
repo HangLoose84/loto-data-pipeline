@@ -94,7 +94,7 @@ def _filas_de(driver):
 
 
 def iter_resultados(url=URL, headless=True, max_paginas=None, pausa=0.4,
-                    espera=15, reintentos=3, on_warn=None):
+                    espera=15, reintentos=3, on_warn=None, conocidos=()):
     """Recorre las paginas de resultados y va emitiendo un dict por sorteo.
 
     El avance de pagina se confirma esperando a que la tabla cambie de
@@ -104,6 +104,10 @@ def iter_resultados(url=URL, headless=True, max_paginas=None, pausa=0.4,
 
     Solo se termina cuando "Siguiente pagina" queda inactiva, desaparece, o
     la tabla no cambia tras varios reintentos (y en ese caso se avisa).
+
+    conocidos: sorteos ya guardados. El sitio lista del mas nuevo al mas
+    antiguo, asi que se corta en la primera pagina que contenga alguno. Solo
+    es valido si el historico guardado no tiene huecos.
     """
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support.ui import WebDriverWait
@@ -130,6 +134,9 @@ def iter_resultados(url=URL, headless=True, max_paginas=None, pausa=0.4,
                 if fila["Sorteo"] not in vistos:
                     vistos.add(fila["Sorteo"])
                     yield fila
+
+            if any(fila["Sorteo"] in conocidos for fila in filas):
+                break                            # el resto ya esta guardado
 
             marca = filas[0]["Sorteo"]
             try:

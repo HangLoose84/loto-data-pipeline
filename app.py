@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 import generador_apuestas as gen
-from consolidar_datos import MAESTRO, update_database
+from consolidar_datos import MAESTRO, detectar_huecos, update_database
 
 BASE = Path(__file__).parent
 DESTINO_SCRAPE = BASE / "resultados.xlsx"
@@ -129,8 +129,9 @@ with tab_datos:
     st.subheader("Actualizar el histórico desde polla.cl")
     st.markdown(
         "Ejecuta el **scraper** y el **consolidador** en secuencia. El scraper "
-        "abre Chrome en modo headless y recorre las páginas de resultados; "
-        "puede tardar varios minutos. El consolidador valida los datos, agrega "
+        "abre Chrome en modo headless y recorre las páginas de resultados "
+        "hasta llegar a sorteos ya guardados; si el histórico tiene huecos, lo "
+        "recorre completo y puede tardar varios minutos. El consolidador valida los datos, agrega "
         "solo los sorteos nuevos y completa las fechas ausentes con el "
         "calendario martes/jueves/domingo.")
 
@@ -148,6 +149,7 @@ with tab_datos:
             with st.status("Actualizando…", expanded=True) as estado:
                 st.write("**Paso 1/2 — Scraping de polla.cl**")
                 avance = st.empty()
+                avisos = []
 
                 from scraper_polla import run_scraper
 
@@ -156,8 +158,12 @@ with tab_datos:
                         avance.write(f"↓ {n} sorteos descargados "
                                      f"(último: {fila['Sorteo']})")
 
+                # Con huecos hay que recorrer todo para poder rellenarlos.
+                completo = maestro is not None and not detectar_huecos(maestro)
                 df_scrape = run_scraper(
                     destino=DESTINO_SCRAPE, on_row=on_row,
+                    on_warn=avisos.append,
+                    conocidos=set(maestro["sorteo"]) if completo else (),
                     max_paginas=int(max_paginas) or None)
                 avance.write(f"✅ {len(df_scrape)} sorteos descargados.")
 
@@ -175,7 +181,14 @@ with tab_datos:
                         st.write(f"· {m}")
                     estado.update(label="Base de datos actualizada",
                                   state="complete", expanded=False)
-                    st.session_state["stats_update"] = stats
+                    # El generador cachea los sorteos historicos por proceso.
+                    gen._cache.clear()
+                    if stats["huecos"]:
+                        avisos.append(f"Faltan {stats['sorteos_faltantes']} "
+                                      "sorteos en la secuencia; vuelve a "
+                                      "ejecutar la descarga.")
+                    st.session_state["stats_update"] = {**stats,
+                                                        "avisos": avisos}
 
         except ModuleNotFoundError as e:
             st.error(f"Falta una dependencia del scraper: `{e.name}`. "
@@ -188,6 +201,8 @@ with tab_datos:
     if "stats_update" in st.session_state:
         s = st.session_state["stats_update"]
         st.success("Dataset maestro actualizado.")
+        for aviso in s["avisos"]:
+            st.warning(aviso)
         mostrar_stats(s, nuevos=s.get("sorteos_nuevos"))
         st.caption(f"Guardado en `{s['ruta']}`")
 

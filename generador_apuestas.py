@@ -152,7 +152,7 @@ def _base():
          ~_hay_progresion(C, bits, 4)),
         (f"sin 3 o mas terminos en paso redondo {PASOS_REDONDOS}",
          ~_hay_progresion(C, bits, 3, pasos=PASOS_REDONDOS)),
-        ("ni todos pares ni todos impares", (pares >= 2) & (pares <= 4)),
+        ("entre 2 y 4 numeros pares", (pares >= 2) & (pares <= 4)),
         ("repartido en 3 o mas decenas", _popcount(decadas) >= 3),
     ]
 

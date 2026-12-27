@@ -20,10 +20,10 @@ El punto clave fue **verificar la ausencia de data leakage en vez de afirmarla**
 
 **El veredicto, con números:**
 
-• ROC AUC = 0.5067 — sin información (0.5 es una moneda al aire)
+• ROC AUC = 0.5025 — sin información (0.5 es una moneda al aire)
 • Log loss = 0.4164, frente a 0.4163 de predecir la constante 6/41
 
-El modelo es medible y literalmente **peor que no modelar**. Un chi-cuadrado sobre 1.662 sorteos da p = 0.72: el sorteo es limpio. Demostrar rigurosamente que no hay señal es un resultado, no un fracaso.
+El modelo es medible y literalmente **peor que no modelar**. Un chi-cuadrado sobre 1.719 sorteos, corregido por extracción sin repetición, da p = 0.50: el sorteo es limpio. Demostrar rigurosamente que no hay señal es un resultado, no un fracaso.
 
 ---
 
@@ -38,7 +38,7 @@ El generador descarta las combinaciones que responden al comportamiento de reba�
 • Patrones visuales en la cartilla física: líneas, columnas, diagonales, bordes
 • Combinaciones que ya salieron alguna vez
 
-Enumero el espacio completo — C(41,6) = 4.496.388 — así que los porcentajes de descarte son exactos y no estimados por muestreo. Sobreviven 388.056 combinaciones (8,63%), y la selección final es un **muestreo uniforme** sobre ese conjunto: privilegiar algo dentro del filtro sería reintroducir la superstición por la puerta de atrás.
+Enumero el espacio completo — C(41,6) = 4.496.388 — así que los porcentajes de descarte son exactos y no estimados por muestreo. Sobreviven 388.049 combinaciones (8,63%), y la selección final es un **muestreo uniforme** sobre ese conjunto: privilegiar algo dentro del filtro sería reintroducir la superstición por la puerta de atrás.
 
 ---
 
