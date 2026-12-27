@@ -13,7 +13,9 @@ import pandas as pd
 import streamlit as st
 
 import generador_apuestas as gen
+import kino
 from consolidar_datos import MAESTRO, detectar_huecos, update_database
+from modelo_clasificacion import chi_cuadrado, matriz_apariciones
 
 BASE = Path(__file__).parent
 DESTINO_SCRAPE = BASE / "resultados.xlsx"
@@ -109,6 +111,7 @@ st.markdown(
     "no tiene señal explotable; este generador parte de esa base y optimiza el "
     "**premio esperado** en vez de la probabilidad.")
 
+st.caption("Histórico del Loto (el Kino tiene su propia pestaña)")
 maestro = leer_maestro()
 if maestro is None:
     st.error(f"No se encontró el dataset maestro en `{MAESTRO}`. "
@@ -118,8 +121,9 @@ else:
 
 st.divider()
 
-tab_datos, tab_gen = st.tabs(["📥 Actualización de datos",
-                              "🎯 Generador inteligente"])
+tab_datos, tab_gen, tab_kino = st.tabs(["📥 Actualización de datos",
+                                        "🎯 Generador inteligente",
+                                        "🎟️ Kino"])
 
 
 # --------------------------------------------------------------------------
@@ -276,3 +280,54 @@ with tab_gen:
     else:
         st.info("Configura la cartilla y las reglas en la barra lateral, "
                 "y pulsa **Generar apuestas**.")
+
+
+# --------------------------------------------------------------------------
+# 3. Kino
+# --------------------------------------------------------------------------
+with tab_kino:
+    st.subheader("Kino — histórico y prueba de azar")
+    st.markdown(
+        "14 números del 1 al 25, sorteados miércoles, viernes y domingo. "
+        "No hay generador: las reglas del Loto no sirven para este juego.")
+
+    if st.button("🔄 Actualizar Kino", type="primary"):
+        try:
+            with st.status("Actualizando…", expanded=True) as estado:
+                _, s = kino.actualizar_kino(log=st.write)
+                estado.update(label=f"Kino actualizado: {s['sorteos_nuevos']} "
+                                    "sorteos nuevos",
+                              state="complete")
+        except Exception as e:
+            st.error(f"**{type(e).__name__}:** {e}")
+
+    if not kino.MAESTRO.exists():
+        st.info("Aún no hay datos del Kino. Pulsa **Actualizar Kino**.")
+    else:
+        dk = pd.read_csv(kino.MAESTRO, parse_dates=["fecha"])
+        M = matriz_apariciones(dk, kino.UNIVERSO, kino.POR_SORTEO)
+        _, p = chi_cuadrado(M)
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Sorteos del Kino", f"{len(dk):,}".replace(",", "."))
+        c2.metric("Rango de sorteos",
+                  f"{dk['sorteo'].min()}–{dk['sorteo'].max()}")
+        c3.metric("Último sorteo", dk["fecha"].max().strftime("%d-%m-%Y"))
+        c4.metric("Uniformidad (p)", f"{p:.2f}".replace(".", ","),
+                  help="Chi-cuadrado corregido por extracción sin repetición. "
+                       "Un p bajo 0,05 sería indicio de un sorteo no uniforme.")
+
+        ausentes = sum(b - a + 1 for a, b in detectar_huecos(dk))
+        if ausentes:
+            st.caption(f"Faltan {ausentes} sorteos que ninguna de las dos "
+                       "fuentes publica de forma legible.")
+
+        st.markdown("#### Veces que salió cada número")
+        st.bar_chart(pd.DataFrame({"Número": range(1, kino.UNIVERSO + 1),
+                                   "Veces": M.sum(axis=0)}),
+                     x="Número", y="Veces")
+        st.caption(f"Lo esperado por azar es {M.sum() / kino.UNIVERSO:.0f} "
+                   "veces por número. Las diferencias no anticipan qué saldrá.")
+
+        with st.expander("Ver últimos sorteos del Kino"):
+            st.dataframe(dk.head(15), width='stretch', hide_index=True)

@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 import generador_apuestas as gen
+import kino
 from consolidar_datos import MAESTRO, detectar_huecos, mapa_sorteo_fecha
 from modelo_clasificacion import (NUMS, chi_cuadrado, construir_features,
                                   matriz_apariciones)
@@ -53,6 +54,44 @@ def test_chi_cuadrado_calibrado():
         orden = rng.random((500, 41)).argsort(axis=1)
         medias.append(chi_cuadrado((orden < 6).astype(int))[0])
     assert abs(np.mean(medias) - 40) < 2
+
+
+def test_kino_parseo():
+    def caja(numeros):
+        spans = "".join(f"<span nm> {n:02d}</span>" for n in numeros)
+        return ('<div class="rrm-single-result-wrap">'
+                '<p class="rrm-year-results-date">Resultado 25 Diciembre</p>'
+                f'<div class="rrm-draw-numbers rrm-main-draw">{spans}</div>'
+                '<div class="rrm-draw-numbers"><span nm> 25</span></div></div>')
+
+    filas = kino.parsear_anual(caja(range(1, 15)) + caja(range(1, 14))
+                               + caja(range(13, 27)), 2026)
+    assert len(filas) == 1                   # descarta 13 numeros y el 26
+    assert filas[0]["fecha"] == pd.Timestamp("2026-12-25")
+    assert [filas[0][n] for n in kino.NUMS] == list(range(1, 15))
+
+    texto = " ".join(f"{n:02d}" for n in range(1, 15))
+    pagina = ('<div class="entry-content">Kino: Sorteo 3297 del 25 de octubre '
+              f'de 2026 Kino {texto} Categoría</div>')
+    assert kino.parsear_respaldo(pagina) == (3297, list(range(1, 15)))
+    # Con 15 numeros no se sabe cual sobra: se descarta.
+    assert kino.parsear_respaldo(pagina.replace(texto, texto + " 15")) is None
+    assert kino.parsear_respaldo('<div class="entry-content">x</div>') is None
+
+
+def test_kino_calendario_y_maestro():
+    cal = kino.calendario("2026-12-26")
+    # Numeros publicados por otras paginas, en ambos regimenes de dias.
+    for fecha, sorteo in [("2017-10-11", 2008), ("2017-10-15", 2009),
+                          ("2022-04-13", 2587), ("2023-10-27", 2828),
+                          ("2024-06-05", 2923), ("2026-08-19", 3268)]:
+        assert cal[fecha] == sorteo
+
+    df = pd.read_csv(kino.MAESTRO, parse_dates=["fecha"])
+    assert df["sorteo"].is_unique
+    assert all(kino.validos(f) for f in df[kino.NUMS].to_numpy().tolist())
+    assert (df["fecha"].map(kino.calendario(df["fecha"].max()))
+            == df["sorteo"]).all()
 
 
 def test_reglas_del_generador():

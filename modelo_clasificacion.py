@@ -19,7 +19,7 @@ El resultado esperado -- y el punto del ejercicio -- es que el modelo NO
 supere al azar de forma significativa.
 
 Uso:
-    python modelo_clasificacion.py [--test N] [--refit N]
+    python modelo_clasificacion.py [--test N] [--refit N] [--juego loto|kino]
 """
 import argparse
 from pathlib import Path
@@ -37,15 +37,22 @@ UNIVERSO = 41       # numeros del 1 al 41
 POR_SORTEO = 6      # numeros que salen en cada sorteo
 VENTANAS = (10, 25, 50, 100, 250)
 
+# juego -> (archivo maestro, tamano del universo, numeros por sorteo)
+JUEGOS = {
+    "loto": (MAESTRO, UNIVERSO, POR_SORTEO),
+    "kino": (BASE / "data" / "kino_historico.csv", 25, 14),
+}
 
-def matriz_apariciones(df):
-    """Matriz binaria (n_sorteos x 41): 1 si el numero k salio en ese sorteo.
+
+def matriz_apariciones(df, universo=UNIVERSO, por_sorteo=POR_SORTEO):
+    """Matriz binaria (n_sorteos x universo): 1 si el numero k salio.
 
     df debe venir ordenado cronologicamente (sorteo ascendente).
     """
-    M = np.zeros((len(df), UNIVERSO), dtype=np.int8)
-    filas = np.repeat(np.arange(len(df)), POR_SORTEO)
-    cols = df[NUMS].to_numpy().ravel() - 1
+    nums = [f"n{i}" for i in range(1, por_sorteo + 1)]
+    M = np.zeros((len(df), universo), dtype=np.int8)
+    filas = np.repeat(np.arange(len(df)), por_sorteo)
+    cols = df[nums].to_numpy().ravel() - 1
     M[filas, cols] = 1
     return M
 
@@ -53,12 +60,12 @@ def matriz_apariciones(df):
 def construir_features(M, fechas):
     """Features causales por (sorteo t, numero k), calculadas solo con t' < t.
 
-    Devuelve X con forma (n_sorteos, 41, n_features). La fila t nunca mira
+    Devuelve X con forma (n_sorteos, universo, n_features). La fila t nunca mira
     el sorteo t ni ninguno posterior.
     """
-    n = len(M)
+    n, universo = M.shape
     acum = np.cumsum(M, axis=0)                      # apariciones hasta t inclusive
-    previo = np.vstack([np.zeros((1, UNIVERSO)), acum[:-1]])  # hasta t-1
+    previo = np.vstack([np.zeros((1, universo)), acum[:-1]])  # hasta t-1
 
     feats, nombres = [], []
 
@@ -68,7 +75,7 @@ def construir_features(M, fechas):
     # ventana(t) = previo[t] - previo[t-w] = apariciones en los sorteos
     # [t-w, t-1], es decir sin tocar nunca el sorteo t.
     for w in VENTANAS:
-        atrasado = np.vstack([np.zeros((min(w, n), UNIVERSO)),
+        atrasado = np.vstack([np.zeros((min(w, n), universo)),
                               previo[:max(n - w, 0)]])
         feats.append((previo - atrasado) / np.maximum(np.minimum(t, w), 1))
         nombres.append(f"freq_{w}")
@@ -78,8 +85,8 @@ def construir_features(M, fechas):
     nombres.append("freq_total")
 
     # Sorteos transcurridos desde la ultima aparicion (numeros "frios")
-    gap = np.zeros((n, UNIVERSO))
-    ultima = np.full(UNIVERSO, -1)
+    gap = np.zeros((n, universo))
+    ultima = np.full(universo, -1)
     for i in range(n):
         gap[i] = np.where(ultima >= 0, i - ultima, i + 1)
         ultima = np.where(M[i] == 1, i, ultima)
@@ -87,32 +94,32 @@ def construir_features(M, fechas):
     nombres.append("gap")
 
     # Identidad del numero y estacionalidad del sorteo
-    feats.append(np.tile(np.arange(1, UNIVERSO + 1), (n, 1)))
+    feats.append(np.tile(np.arange(1, universo + 1), (n, 1)))
     nombres.append("numero")
     feats.append(np.tile(fechas.dt.dayofweek.to_numpy().reshape(-1, 1),
-                         (1, UNIVERSO)))
+                         (1, universo)))
     nombres.append("dia_semana")
     feats.append(np.tile(fechas.dt.month.to_numpy().reshape(-1, 1),
-                         (1, UNIVERSO)))
+                         (1, universo)))
     nombres.append("mes")
 
     return np.stack(feats, axis=-1), nombres
 
 
-def aciertos_top6(probas, reales):
-    """Cuenta cuantos de los 6 numeros mas probables salieron de verdad."""
-    top = np.argsort(-probas)[:POR_SORTEO] + 1
+def aciertos_top(probas, reales):
+    """De los numeros mas probables (tantos como se sortean), cuantos salieron."""
+    top = np.argsort(-probas)[:len(reales)] + 1
     return len(set(top) & set(reales))
 
 
-def evaluar(nombre, aciertos):
+def evaluar(nombre, aciertos, universo=UNIVERSO, por_sorteo=POR_SORTEO):
     """Compara la media de aciertos contra el azar puro.
 
     Bajo la hipotesis nula (sorteo justo, eleccion sin informacion) los
-    aciertos siguen una hipergeometrica: 6 extraidos de 41, 6 marcados.
+    aciertos siguen una hipergeometrica (en el Loto: 6 de 41, 6 marcados).
     """
     a = np.asarray(aciertos, dtype=float)
-    dist = stats.hypergeom(UNIVERSO, POR_SORTEO, POR_SORTEO)
+    dist = stats.hypergeom(universo, por_sorteo, por_sorteo)
     mu, sigma = dist.mean(), dist.std()
     err = sigma / np.sqrt(len(a))
     z = (a.mean() - mu) / err
@@ -132,23 +139,26 @@ def evaluar(nombre, aciertos):
 
 
 def chi_cuadrado(M):
-    """Uniformidad de los 41 numeros. Devuelve (estadistico, p).
+    """Uniformidad de los numeros. Devuelve (estadistico, p).
 
-    Dentro de un sorteo los 6 numeros salen sin repeticion, lo que reduce la
+    Dentro de un sorteo los numeros salen sin repeticion, lo que reduce la
     varianza de los conteos respecto de la multinomial que supone el
-    chi-cuadrado clasico. El factor (41-1)/(41-6) lo corrige.
+    chi-cuadrado clasico. El factor (41-1)/(41-6), en el Loto, lo corrige.
     """
+    universo, por_sorteo = M.shape[1], M[0].sum()
     conteo = M.sum(axis=0)
     esperado = conteo.mean()
     chi2 = (((conteo - esperado) ** 2).sum() / esperado
-            * (UNIVERSO - 1) / (UNIVERSO - POR_SORTEO))
-    return chi2, stats.chi2.sf(chi2, UNIVERSO - 1)
+            * (universo - 1) / (universo - por_sorteo))
+    return chi2, stats.chi2.sf(chi2, universo - 1)
 
 
-def main(n_test, cada):
-    df = (pd.read_csv(MAESTRO, parse_dates=["fecha"])
+def main(n_test, cada, juego="loto"):
+    maestro, universo, por_sorteo = JUEGOS[juego]
+    nums = [f"n{i}" for i in range(1, por_sorteo + 1)]
+    df = (pd.read_csv(maestro, parse_dates=["fecha"])
             .sort_values("sorteo").reset_index(drop=True))
-    M = matriz_apariciones(df)
+    M = matriz_apariciones(df, universo, por_sorteo)
     X, nombres = construir_features(M, df["fecha"])
     n = len(df)
     inicio = n - n_test
@@ -177,37 +187,37 @@ def main(n_test, cada):
             modelo.fit(X_tr, y_tr)
 
         probas = modelo.predict_proba(X[t])[:, 1]
-        reales = df.loc[t, NUMS].to_numpy()
+        reales = df.loc[t, nums].to_numpy()
 
-        hits_modelo.append(aciertos_top6(probas, reales))
+        hits_modelo.append(aciertos_top(probas, reales))
         y_true_all.append(M[t])
         y_prob_all.append(probas)
 
         # Baselines calculados con la misma informacion causal
-        hits_azar.append(len(set(rng.choice(UNIVERSO, POR_SORTEO,
+        hits_azar.append(len(set(rng.choice(universo, por_sorteo,
                                             replace=False) + 1) & set(reales)))
         conteo = M[:t].sum(axis=0)
-        hits_frecuentes.append(aciertos_top6(conteo.astype(float), reales))
-        hits_frios.append(aciertos_top6(X[t][:, nombres.index("gap")], reales))
+        hits_frecuentes.append(aciertos_top(conteo.astype(float), reales))
+        hits_frios.append(aciertos_top(X[t][:, nombres.index("gap")], reales))
 
     y_true_all = np.concatenate(y_true_all)
     y_prob_all = np.concatenate(y_prob_all)
 
-    print("Aciertos promedio sobre 6 numeros:\n")
-    evaluar("Modelo (HistGradientBoost)", hits_modelo)
-    evaluar("Baseline azar puro", hits_azar)
-    evaluar("Baseline mas frecuentes", hits_frecuentes)
-    evaluar("Baseline mas atrasados", hits_frios)
+    print(f"Aciertos promedio sobre {por_sorteo} numeros:\n")
+    evaluar("Modelo (HistGradientBoost)", hits_modelo, universo, por_sorteo)
+    evaluar("Baseline azar puro", hits_azar, universo, por_sorteo)
+    evaluar("Baseline mas frecuentes", hits_frecuentes, universo, por_sorteo)
+    evaluar("Baseline mas atrasados", hits_frios, universo, por_sorteo)
     print(f"\n  {'Esperanza teorica del azar':<28} "
-          f"{POR_SORTEO * POR_SORTEO / UNIVERSO:.4f}")
+          f"{por_sorteo * por_sorteo / universo:.4f}")
 
     print("\nCalidad de las probabilidades estimadas:")
     print(f"  ROC AUC : {roc_auc_score(y_true_all, y_prob_all):.4f}  (0.5 = sin informacion)")
     print(f"  Log loss: {log_loss(y_true_all, y_prob_all):.4f}")
-    base = np.full_like(y_prob_all, POR_SORTEO / UNIVERSO)
-    print(f"  Log loss prediciendo siempre 6/41: {log_loss(y_true_all, base):.4f}")
+    base = np.full_like(y_prob_all, por_sorteo / universo)
+    print(f"  Log loss prediciendo siempre {por_sorteo}/{universo}: {log_loss(y_true_all, base):.4f}")
     print(f"  Rango de P(k) estimadas: [{y_prob_all.min():.4f}, {y_prob_all.max():.4f}]"
-          f"  (constante 6/41 = {POR_SORTEO / UNIVERSO:.4f})")
+          f"  (constante {por_sorteo}/{universo} = {por_sorteo / universo:.4f})")
 
     dist = pd.Series(hits_modelo).value_counts().sort_index()
     print(f"\nDistribucion de aciertos del modelo: {dist.to_dict()}")
@@ -219,5 +229,6 @@ if __name__ == "__main__":
                     help="sorteos finales reservados para el backtest")
     ap.add_argument("--refit", type=int, default=25,
                     help="cada cuantos sorteos se reentrena el modelo")
+    ap.add_argument("--juego", choices=JUEGOS, default="loto")
     a = ap.parse_args()
-    main(a.test, a.refit)
+    main(a.test, a.refit, a.juego)

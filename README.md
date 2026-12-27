@@ -73,6 +73,7 @@ de 4.496.388, por enumeración exhaustiva.
 - [Ingeniería de datos](#-ingeniería-de-datos)
 - [Parte 1 — Demostrar la ausencia de señal](#-parte-1-demostrar-la-ausencia-de-señal)
 - [Parte 2 — Optimización por teoría de juegos](#-parte-2-optimización-por-teoría-de-juegos)
+- [Kino](#-kino)
 - [Decisiones técnicas destacadas](#-decisiones-técnicas-destacadas)
 - [Advertencia](#-advertencia)
 
@@ -109,6 +110,8 @@ GUI con su traza real, en vez de perderse en el código de salida de un `os.syst
 | `consolidar_datos.py` | Validación, merge incremental y fechas | `update_database()` |
 | `modelo_clasificacion.py` | Backtest temporal y prueba de ausencia de señal | `main()` |
 | `generador_apuestas.py` | Optimización combinatoria | `generate_bets(columnas=6)` |
+| `kino.py` | Descarga, validación e histórico del Kino | `actualizar_kino()` |
+| `data/kino_historico.csv` | Histórico del Kino · 1420 sorteos (1893–3323) | — |
 | `test_loto.py` | Pruebas sin red de parseo, datos, features y reglas | `python test_loto.py` |
 | `data/loto_historico.csv` | Fuente única de verdad · 1719 sorteos (3803–5521) | — |
 
@@ -124,12 +127,13 @@ streamlit run app.py
 ```
 
 La interfaz tiene una barra lateral donde se configura **el número de columnas de la cartilla
-física** — las reglas visuales dependen de esa grilla — y dos paneles:
+física** — las reglas visuales dependen de esa grilla — y tres paneles:
 
 | Panel | Qué hace |
 |---|---|
 | 📥 **Actualización de datos** | Ejecuta scraper y consolidador en secuencia, con avance en vivo, descarga solo hasta alcanzar los sorteos ya guardados y muestra las estadísticas del maestro resultante |
 | 🎯 **Generador inteligente** | Aplica los filtros con la cartilla configurada y entrega las combinaciones en tabla, descargables como CSV |
+| 🎟️ **Kino** | Actualiza el histórico del Kino y muestra su prueba de uniformidad y frecuencias |
 
 <details>
 <summary><b>Ver el panel de actualización de datos</b></summary>
@@ -144,6 +148,8 @@ Cada módulo funciona también por línea de comandos:
 python modelo_clasificacion.py --test 400 --refit 25
 python generador_apuestas.py -n 5 --columnas 6 --altos 3
 python consolidar_datos.py resultados.xlsx
+python kino.py
+python modelo_clasificacion.py --juego kino
 python test_loto.py
 ```
 
@@ -292,6 +298,38 @@ Las reglas visuales dependen de la grilla del cartón físico, configurable desd
 | **6** (defecto) | **7 × 6** | **388.049** | **8.63%** |
 | 7 | 6 × 7 | 383.354 | 8.53% |
 | 10 | 5 × 10 | 356.616 | 7.93% |
+
+---
+
+## 🎟 Kino
+
+El Kino (Lotería de Concepción) sortea **14 números de 25**. Reutiliza el modelo y las pruebas
+estadísticas del Loto, con su propia fuente de datos.
+
+![Panel del Kino](docs/app-kino.png)
+
+**Datos.** La fuente principal es lotochile.com, HTML estático que no requiere Selenium. No publica el
+número de sorteo, así que se deriva del calendario (miércoles y domingo, más el viernes desde
+marzo de 2020) y se comprobó contra números publicados en otras páginas. De los 24 sorteos que
+le faltaban, 13 se recuperaron de resultadoskinochile.com (columna `fuente`). Otros **11 siguen
+ausentes** y no se rellenan: uno, por ejemplo, está publicado con 15 números.
+
+**¿Se puede predecir?** No hay evidencia de que se pueda, pero el resultado merece contarse completo:
+
+| Tramo evaluado | z | ROC AUC |
+|---|---:|---:|
+| Últimos 400 sorteos | **+2.47** (p = 0.014) | 0.5137 |
+| 400 anteriores | −1.23 | 0.4941 |
+| 300 anteriores a esos | +0.14 | 0.4993 |
+
+En el tramo más reciente el modelo supera al azar. Mirado solo, parecería un hallazgo; en los 700
+sorteos previos desaparece, y en conjunto z ≈ +0.82. Lo compatible con estos datos es una
+fluctuación, y la prueba que lo zanjaría son los sorteos futuros. El chi-cuadrado corregido da
+p = 0.21.
+
+**Por qué no hay generador.** Las reglas del Loto no se trasladan: todos los números son
+menores que 31, exigir "sin 3 consecutivos" dejaría el 1,3% de las 4.457.400 combinaciones, y en
+quiosco los cartones ya vienen impresos.
 
 ---
 
